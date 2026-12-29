@@ -143,15 +143,35 @@ namespace SIPSorcery.Net
         }
 
         public virtual void Send(IPEndPoint destinationEndPoint, byte[] buffer)
+            => Send(destinationEndPoint, buffer.AsMemory(), null);
+
+        /// <summary>
+        /// Sends a datagram and disposes its owner after the send completes.
+        /// </summary>
+        /// <param name="destinationEndPoint">The destination endpoint.</param>
+        /// <param name="buffer">The datagram to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        public virtual void Send(IPEndPoint destinationEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            using var owner = memoryOwner;
+            Send(destinationEndPoint, buffer.Span);
+        }
+
+        /// <summary>
+        /// Sends a datagram.
+        /// </summary>
+        /// <param name="destinationEndPoint">The destination endpoint.</param>
+        /// <param name="buffer">The datagram to send.</param>
+        public void Send(IPEndPoint destinationEndPoint, ReadOnlySpan<byte> buffer)
         {
             try
             {
-                if (destinationEndPoint == null)
+                if (destinationEndPoint is null)
                 {
                     logger.LogError("An empty destination was specified to Send in STUNListener.");
                 }
 
-                m_stunConn.Send(buffer, buffer.Length, destinationEndPoint);
+                m_stunConn.Send(buffer, destinationEndPoint);
             }
             catch (ObjectDisposedException)
             {

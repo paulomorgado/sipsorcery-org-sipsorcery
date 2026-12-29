@@ -1,4 +1,4 @@
-//-----------------------------------------------------------------------------
+﻿//-----------------------------------------------------------------------------
 // Filename: VideoStreamPacketisationGoldenUnitTest.cs
 //
 // Description: Pins the exact RTP packets VideoStream puts on the wire for a set
@@ -487,6 +487,14 @@ namespace SIPSorcery.Net.UnitTests
         public override SocketError Send(RTPChannelSocketsEnum sendOn, IPEndPoint dstEndPoint, byte[] buffer)
         {
             Packets.Add((byte[])buffer.Clone());
+            return SocketError.Success;
+        }
+
+        public override SocketError Send(RTPChannelSocketsEnum sendOn, IPEndPoint dstEndPoint,
+            ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            Packets.Add(buffer.ToArray());
+            memoryOwner?.Dispose();
             return SocketError.Success;
         }
     }

@@ -632,13 +632,29 @@ namespace SIPSorcery.SIP.App.UnitTests
             SIPMessageReceived?.Invoke(this, new SIPEndPoint(SIPProtocol, IPAddress.Loopback, Port, ID, null), remoteEndPoint, Encoding.UTF8.GetBytes(message));
 
         public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint)
+            => SendAsync(dstEndPoint, buffer.AsMemory(), null, canInitiateConnection, connectionIDHint);
+
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null)
+            => SendAsync(dstEndPoint, buffer.ToArray().AsMemory(), null, canInitiateConnection, connectionIDHint);
+
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null)
         {
-            Sent.Add((dstEndPoint, Encoding.UTF8.GetString(buffer)));
+            using var owner = memoryOwner;
+            Sent.Add((dstEndPoint, Encoding.UTF8.GetString(buffer.ToArray())));
             return Task.FromResult(SendResult);
         }
 
         public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint) =>
             throw new NotImplementedException();
+
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null) =>
+            throw new NotImplementedException();
+
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            using var owner = memoryOwner;
+            throw new NotImplementedException();
+        }
 
         public override bool HasConnection(string connectionID) => false;
 

@@ -43,11 +43,13 @@
 //-----------------------------------------------------------------------------
 
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -416,7 +418,7 @@ namespace SIPSorcery.SIP
         /// Send event handler for the newer SendAsync socket call.
         /// </summary>
         /// <param name="e">The socket args for the completed send operation. They were made for this one send
-        /// (see <see cref="SendOnConnected"/>) and are disposed here.</param>
+        /// (see <see cref="SendOnConnected(SIPStreamConnection, ReadOnlyMemory{byte}, IDisposable)"/>) and are disposed here.</param>
         private void ProcessSend(SocketAsyncEventArgs e)
         {
             try
@@ -441,8 +443,23 @@ namespace SIPSorcery.SIP
         /// </summary>
         /// <param name="dstEndPoint">The remote TCP end point to attempt to connect to.</param>
         /// <param name="buffer">An optional buffer that if set can contain data to transmit immediately after connecting.</param>
-        /// <returns>If successful a connected client socket or null if not.</returns>
-        internal async Task<SocketError> ConnectClientAsync(IPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName)
+        /// <param name="serverCertificateName">The expected server certificate name, when applicable.</param>
+        /// <returns>The connection and send initiation result.</returns>
+        /// <remarks>
+        /// Previously documented as: If successful a connected client socket or null if not.
+        /// </remarks>
+        internal Task<SocketError> ConnectClientAsync(IPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName)
+            => ConnectClientAsync(dstEndPoint, buffer.AsMemory(), serverCertificateName, null);
+
+        /// <summary>
+        /// Connects a client and sends an owned buffer.
+        /// </summary>
+        /// <param name="dstEndPoint">The remote TCP endpoint.</param>
+        /// <param name="buffer">The data to send after connecting.</param>
+        /// <param name="serverCertificateName">The expected server certificate name.</param>
+        /// <param name="memoryOwner">The optional buffer owner, transferred to this method.</param>
+        /// <returns>The connection and send initiation result.</returns>
+        private async Task<SocketError> ConnectClientAsync(IPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, string serverCertificateName, IDisposable memoryOwner)
         {
             Socket clientSocket = null;
             bool connectionAdded = false;
@@ -536,23 +553,28 @@ namespace SIPSorcery.SIP
                     logger.LogDebug("ConnectAsync SIP {ProtDescr} Channel connect completed result for {ListeningSIPEndPoint}->{dstEndPoint} {Result}.", ProtDescr, ListeningSIPEndPoint, dstEndPoint, connectTcs.Task.Result);
 
                     var remoteSIPEndPoint = new SIPEndPoint(SIPProtocol, throughNat64 ? remoteEndPoint : clientSocket.RemoteEndPoint as IPEndPoint);
-                    SIPStreamConnection sipStmConn = new SIPStreamConnection(clientSocket,SIPEncoding,SIPBodyEncoding,  remoteSIPEndPoint, SIPProtocol);
+                    var sipStmConn = new SIPStreamConnection(clientSocket,SIPEncoding,SIPBodyEncoding,  remoteSIPEndPoint, SIPProtocol);
                     sipStmConn.IsClient = true;
                     sipStmConn.SIPMessageReceived += SIPTCPMessageReceived;
 
-                    var postConnectResult = await OnClientConnect(sipStmConn, serverCertificateName).ConfigureAwait(false);
+                    var result = await OnClientConnect(sipStmConn, serverCertificateName).ConfigureAwait(false);
 
-                    if (postConnectResult != SocketError.Success)
+                    if (result != SocketError.Success)
                     {
-                        logger.LogWarning("SIP {ProtDescr} Channel send to {dstEndPoint} failed. Attempt to connect to server at {dstEndPoint} failed with {postConnectResult}.", ProtDescr, dstEndPoint, dstEndPoint, postConnectResult);
+                        logger.LogWarning("SIP {ProtDescr} Channel send to {dstEndPoint} failed. Attempt to connect to server at {dstEndPoint} failed with {postConnectResult}.", ProtDescr, dstEndPoint, dstEndPoint, result);
                     }
                     else
                     {
                         connectionAdded = m_connections.TryAdd(sipStmConn.ConnectionID, sipStmConn);
-                        await SendOnConnected(sipStmConn, buffer).ConfigureAwait(false);
+                        if (!buffer.IsEmpty)
+                        {
+                            var sendOwner = memoryOwner;
+                            memoryOwner = null;
+                            await SendOnConnected(sipStmConn, buffer, sendOwner).ConfigureAwait(false);
+                        }
                     }
 
-                    return postConnectResult;
+                    return result;
                 }
             }
             catch (Exception excp)
@@ -566,6 +588,10 @@ namespace SIPSorcery.SIP
                 }
 
                 return SocketError.Fault;
+            }
+            finally
+            {
+                memoryOwner?.Dispose();
             }
         }
 
@@ -591,9 +617,18 @@ namespace SIPSorcery.SIP
         }
 
         public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint)
+            => SendAsync(dstEndPoint, buffer.AsMemory(), null, canInitiateConnection, connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null)
         {
-            return SendSecureAsync(dstEndPoint, buffer, null, canInitiateConnection, connectionIDHint);
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendAsync(dstEndPoint, memory, owner, canInitiateConnection, connectionIDHint);
         }
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null)
+            => SendSecureAsync(dstEndPoint, buffer, memoryOwner, null, canInitiateConnection, connectionIDHint);
 
         /// <summary>
         /// Attempts to send data to the remote end point over a reliable connection. If an existing
@@ -614,53 +649,78 @@ namespace SIPSorcery.SIP
             string serverCertificateName,
             bool canInitiateConnection,
             string connectionIDHint)
+            => SendSecureAsync(dstSIPEndPoint, buffer.AsMemory(), null, serverCertificateName, canInitiateConnection, connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendSecureAsync(dstEndPoint, memory, owner, serverCertificateName, canInitiateConnection, connectionIDHint);
+        }
+
+        /// <summary>
+        /// Sends a message over TCP or TLS, taking ownership of the buffer owner.
+        /// </summary>
+        /// <param name="dstSIPEndPoint">The destination SIP endpoint.</param>
+        /// <param name="buffer">The message to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        /// <param name="serverCertificateName">The expected server certificate name, when applicable.</param>
+        /// <param name="canInitiateConnection">Whether a new connection may be opened.</param>
+        /// <param name="connectionIDHint">An optional preferred connection identifier.</param>
+        /// <returns>The result of connecting or initiating the send.</returns>
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstSIPEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
         {
             try
             {
-                if (dstSIPEndPoint == null)
+                if (dstSIPEndPoint is null)
                 {
                     throw new ArgumentException(nameof(dstSIPEndPoint), "An empty destination was specified to Send in SIPTCPChannel.");
                 }
-                if (buffer == null || buffer.Length == 0)
+                if (buffer.IsEmpty)
                 {
                     throw new ApplicationException("An empty buffer was specified to Send in SIPTCPChannel.");
                 }
-                else if (!DisableLocalTCPSocketsCheck && NetServices.LocalIPAddresses.Contains(dstSIPEndPoint.Address) && Port == dstSIPEndPoint.Port)
+                else if (DisableLocalTCPSocketsCheck is false && NetServices.LocalIPAddresses.Contains(dstSIPEndPoint.Address) && Port == dstSIPEndPoint.Port)
                 {
-                    logger.LogWarning("SIP {ProtDescr} Channel blocked Send to {DestinationSipEndPoint} as it was identified as a locally hosted. \r\n{SocketError}.", ProtDescr, dstSIPEndPoint, SIPConstants.DEFAULT_ENCODING.GetString(buffer));
+                    var message = SIPConstants.DEFAULT_ENCODING.GetString(buffer.Span);
+                    logger.LogWarning("SIP {ProtDescr} Channel blocked Send to {DestinationSipEndPoint} as it was identified as a locally hosted. \r\n{SocketError}.", ProtDescr, dstSIPEndPoint, message);
                     throw new ApplicationException($"A Send call was blocked in SIP {ProtDescr} Channel due to the destination being another local TCP socket.");
                 }
                 else
                 {
-                    IPEndPoint dstEndPoint = dstSIPEndPoint.GetIPEndPoint(m_isDualMode);
+                    var dstEndPoint = dstSIPEndPoint.GetIPEndPoint(m_isDualMode);
 
                     // Lookup a client socket that is connected to the destination. If it does not exist attempt to connect a new one.
                     SIPStreamConnection sipStreamConn = null;
-
-                    if (connectionIDHint != null)
+                    if (connectionIDHint is not null)
                     {
                         m_connections.TryGetValue(connectionIDHint, out sipStreamConn);
                     }
 
-                    if (sipStreamConn == null && HasConnection(dstSIPEndPoint))
+                    if (sipStreamConn is null && HasConnection(dstSIPEndPoint))
                     {
                         sipStreamConn = m_connections.Where(x => x.Value.RemoteSIPEndPoint.IsSocketEqual(dstSIPEndPoint)).First().Value;
                     }
 
-                    if (sipStreamConn != null)
+                    if (sipStreamConn is not null)
                     {
-                        SendOnConnected(sipStreamConn, buffer);
+                        var sendOwner = memoryOwner;
+                        memoryOwner = null;
+                        _ = SendOnConnected(sipStreamConn, buffer, sendOwner);
                         return Task.FromResult(SocketError.Success);
                     }
-                    else if(canInitiateConnection)
+                    else if (canInitiateConnection)
                     {
-                        return ConnectClientAsync(dstEndPoint, buffer, serverCertificateName);
+                        var sendOwner = memoryOwner;
+                        memoryOwner = null;
+                        return ConnectClientAsync(dstEndPoint, buffer, serverCertificateName, sendOwner);
                     }
                     else
                     {
                         logger.LogWarning("SIP {ProtDescr} Channel did not have an existing connection for send to {dstSIPEndPoint} and requested not to initiate a connection.", ProtDescr, dstSIPEndPoint);
                         return Task.FromResult(SocketError.NotConnected);
                     }
+
                 }
             }
             catch (SocketException sockExcp)
@@ -676,6 +736,10 @@ namespace SIPSorcery.SIP
                 logger.LogError(excp, "Exception SIPTCPChannel Send (sendto=>{dstSIPEndPoint}). {ErrorMessage}", dstSIPEndPoint, excp.Message);
                 throw;
             }
+            finally
+            {
+                memoryOwner?.Dispose();
+            }
         }
 
         /// <summary>
@@ -685,23 +749,47 @@ namespace SIPSorcery.SIP
         /// <param name="sipStreamConn">The connected SIP stream wrapping the TCP connection.</param>
         /// <param name="buffer">The data to send.</param>
         protected virtual Task SendOnConnected(SIPStreamConnection sipStreamConn, byte[] buffer)
+            => SendOnConnected(sipStreamConn, buffer.AsMemory(), null);
+
+        /// <summary>
+        /// Sends on a connected stream, taking ownership of the supplied buffer owner.
+        /// </summary>
+        /// <param name="sipStreamConn">The connected SIP stream.</param>
+        /// <param name="buffer">The data to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        /// <returns>The task returned by the connected send implementation.</returns>
+        protected virtual Task SendOnConnected(SIPStreamConnection sipStreamConn, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
         {
             // A send can start while an earlier one on the same connection is still in progress, so each send
             // has its own args. ProcessSend disposes them once the send completes.
             SocketAsyncEventArgs args = null;
-
+            byte[] rented = null;
             try
             {
+                if (MemoryMarshal.TryGetArray(buffer, out var segment) is false)
+                {
+                    rented = ArrayPool<byte>.Shared.Rent(buffer.Length);
+                    buffer.Span.CopyTo(rented);
+                    segment = new ArraySegment<byte>(rented, 0, buffer.Length);
+                }
+
                 lock (sipStreamConn.StreamSocket)
                 {
                     sipStreamConn.LastTransmission = DateTime.Now;
                     args = new SocketAsyncEventArgs();
                     args.UserToken = sipStreamConn;
-                    args.SetBuffer(buffer, 0, buffer.Length);
-                    args.Completed += IO_Completed;
-                    if (!sipStreamConn.StreamSocket.SendAsync(args))
+                    args.SetBuffer(segment.Array, segment.Offset, segment.Count);
+                    args.Completed += CompleteSend;
+                    if (sipStreamConn.StreamSocket.SendAsync(args) is false)
                     {
-                        ProcessSend(args);
+                        try
+                        {
+                            ProcessSend(args);
+                        }
+                        finally
+                        {
+                            ReleaseBuffer();
+                        }
                     }
                 }
 
@@ -710,6 +798,7 @@ namespace SIPSorcery.SIP
             catch (SocketException sockExcp)
             {
                 args?.Dispose();
+                ReleaseBuffer();
                 logger.LogWarning(sockExcp, "SocketException SIP {ProtDescr} Channel SendOnConnected {RemoteSIPEndPoint}. ErrorCode {SocketErrorCode}. {ErrorMessage}", ProtDescr, sipStreamConn.RemoteSIPEndPoint, sockExcp.SocketErrorCode, sockExcp.Message);
                 OnSIPStreamDisconnected(sipStreamConn, sockExcp.SocketErrorCode);
                 throw;
@@ -717,8 +806,49 @@ namespace SIPSorcery.SIP
             catch
             {
                 args?.Dispose();
+                ReleaseBuffer();
                 throw;
             }
+
+            void CompleteSend(object sender, SocketAsyncEventArgs args)
+            {
+                try
+                {
+                    IO_Completed(sender, args);
+                }
+                finally
+                {
+                    ReleaseBuffer();
+                }
+            }
+
+            void ReleaseBuffer()
+            {
+                var toReturn = Interlocked.Exchange(ref rented, null);
+                try
+                {
+                    if (toReturn is not null)
+                    {
+                        ArrayPool<byte>.Shared.Return(toReturn, clearArray: true);
+                    }
+                }
+                finally
+                {
+                    Interlocked.Exchange(ref memoryOwner, null)?.Dispose();
+                }
+            }
+        }
+
+        /// <summary>
+        /// Copies and sends data on a connected stream.
+        /// </summary>
+        /// <param name="sipStreamConn">The connected SIP stream.</param>
+        /// <param name="buffer">The data to copy and send.</param>
+        /// <returns>The task returned by the connected send implementation.</returns>
+        protected Task SendOnConnected(SIPStreamConnection sipStreamConn, ReadOnlySpan<byte> buffer)
+        {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendOnConnected(sipStreamConn, memory, owner);
         }
 
         /// <summary>

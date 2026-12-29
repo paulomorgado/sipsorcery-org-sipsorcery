@@ -1,11 +1,34 @@
 using Org.BouncyCastle.Crypto;
 using Org.BouncyCastle.Crypto.Modes;
 using Org.BouncyCastle.Crypto.Parameters;
+using Org.BouncyCastle.Tls;
 using System;
+using System.Buffers;
 using System.Runtime.CompilerServices;
 
 internal static class BouncyCastleExtensions
 {
+    extension(DatagramTransport transport)
+    {
+        /// <summary>
+        /// Sends a datagram through an array-based Bouncy Castle transport.
+        /// </summary>
+        /// <param name="buffer">The datagram to copy and send.</param>
+        public void Send(ReadOnlySpan<byte> buffer)
+        {
+            var rented = ArrayPool<byte>.Shared.Rent(buffer.Length);
+            try
+            {
+                buffer.CopyTo(rented);
+                transport.Send(rented, 0, buffer.Length);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented, clearArray: true);
+            }
+        }
+    }
+
     extension(KeyParameter)
     {
 #if NET8_0_OR_GREATER

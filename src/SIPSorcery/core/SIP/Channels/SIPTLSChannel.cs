@@ -302,10 +302,31 @@ namespace SIPSorcery.SIP
         /// <param name="sipStreamConn">The stream connection object that holds the SSL stream.</param>
         /// <param name="buffer">The data to send.</param>
         protected override Task SendOnConnected(SIPStreamConnection sipStreamConn, byte[] buffer)
+            => SendOnConnected(sipStreamConn, buffer.AsMemory(), null);
+
+        /// <inheritdoc />
+        protected override Task SendOnConnected(SIPStreamConnection sipStreamConn, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
         {
+            SIPStreamWrapper stream;
             try
             {
-                return sipStreamConn.SslStream.WriteAsync(buffer, 0, buffer.Length);
+                stream = sipStreamConn.SslStream;
+            }
+            catch
+            {
+                using var owner = memoryOwner;
+                throw;
+            }
+
+            if (stream is null)
+            {
+                using var owner = memoryOwner;
+                throw new NullReferenceException();
+            }
+
+            try
+            {
+                return stream.WriteAsync(buffer, memoryOwner);
             }
             catch (SocketException sockExcp)
             {

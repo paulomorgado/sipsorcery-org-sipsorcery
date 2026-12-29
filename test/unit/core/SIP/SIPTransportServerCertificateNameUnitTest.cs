@@ -50,13 +50,27 @@ namespace SIPSorcery.SIP.UnitTests
             }
 
             public override Task<SocketError> SendAsync(SIPEndPoint destinationEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint)
+                => SendAsync(destinationEndPoint, buffer.AsMemory(), null, canInitiateConnection, connectionIDHint);
+
+            public override Task<SocketError> SendAsync(SIPEndPoint destinationEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null)
+                => SendAsync(destinationEndPoint, buffer.ToArray().AsMemory(), null, canInitiateConnection, connectionIDHint);
+
+            public override Task<SocketError> SendAsync(SIPEndPoint destinationEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null)
             {
+                using var owner = memoryOwner;
                 PlainSends.Enqueue(destinationEndPoint);
                 return Task.FromResult(SocketError.Success);
             }
 
             public override Task<SocketError> SendSecureAsync(SIPEndPoint destinationEndPoint, byte[] buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint)
+                => SendSecureAsync(destinationEndPoint, buffer.AsMemory(), null, serverCertificateName, canInitiateConnection, connectionIDHint);
+
+            public override Task<SocketError> SendSecureAsync(SIPEndPoint destinationEndPoint, ReadOnlySpan<byte> buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+                => SendSecureAsync(destinationEndPoint, buffer.ToArray().AsMemory(), null, serverCertificateName, canInitiateConnection, connectionIDHint);
+
+            public override Task<SocketError> SendSecureAsync(SIPEndPoint destinationEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
             {
+                using var owner = memoryOwner;
                 SecureSends.Enqueue((destinationEndPoint, serverCertificateName));
                 return Task.FromResult(SocketError.Success);
             }

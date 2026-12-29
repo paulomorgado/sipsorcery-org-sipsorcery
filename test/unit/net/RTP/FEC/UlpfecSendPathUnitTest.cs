@@ -127,14 +127,26 @@ namespace SIPSorcery.Net.UnitTests
 
             public TestImpairedRtpChannel() : base(false, IPAddress.Loopback) { }
 
-            public override System.Net.Sockets.SocketError Send(RTPChannelSocketsEnum sendOn, IPEndPoint dstEndPoint, byte[] buffer)
+            public override System.Net.Sockets.SocketError Send(RTPChannelSocketsEnum sendOn, IPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
             {
-                if (DropPredicate != null && DropPredicate(buffer))
+                bool drop;
+                try
+                {
+                    drop = DropPredicate is not null && DropPredicate(buffer.ToArray());
+                }
+                catch
+                {
+                    memoryOwner?.Dispose();
+                    throw;
+                }
+
+                if (drop)
                 {
                     DroppedCount++;
+                    memoryOwner?.Dispose();
                     return System.Net.Sockets.SocketError.Success;
                 }
-                return base.Send(sendOn, dstEndPoint, buffer);
+                return base.Send(sendOn, dstEndPoint, buffer, memoryOwner);
             }
         }
     }

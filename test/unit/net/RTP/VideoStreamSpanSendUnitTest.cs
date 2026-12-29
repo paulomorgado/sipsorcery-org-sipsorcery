@@ -1,4 +1,4 @@
-//-----------------------------------------------------------------------------
+﻿//-----------------------------------------------------------------------------
 // Filename: VideoStreamSpanSendUnitTest.cs
 //
 // Description: Unit tests for the span based video send methods, which let an
@@ -477,6 +477,14 @@ namespace SIPSorcery.Net.UnitTests
             {
                 Packets++;
                 Bytes += buffer.Length;
+                return SocketError.Success;
+            }
+
+            public override SocketError Send(RTPChannelSocketsEnum sendOn, IPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+            {
+                Packets++;
+                Bytes += buffer.Length;
+                memoryOwner?.Dispose();
                 return SocketError.Success;
             }
         }

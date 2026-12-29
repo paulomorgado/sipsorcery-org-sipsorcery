@@ -493,7 +493,7 @@ namespace SIPSorcery.Net
         private static string DescribeAttributes(STUNMessage message) =>
             message.Attributes == null || message.Attributes.Count == 0
                 ? "none"
-                : string.Join(", ", message.Attributes.Select(x => $"{x.AttributeType} {x.Value?.Length ?? 0} bytes"));
+                : string.Join(", ", message.Attributes.Select(x => $"{x.AttributeType} {x.Value.Length} bytes"));
 
         internal void GotStunResponse(STUNMessage stunResponse, IPEndPoint remoteEndPoint)
         {
@@ -531,7 +531,7 @@ namespace SIPSorcery.Net
                 if (lifetime != null)
                 {
                     LocalCandidate.IceServer.TurnTimeToExpiry = Clock() +
-                                                               TimeSpan.FromSeconds(BinaryPrimitives.ReadUInt32BigEndian(lifetime.Value));
+                                                               TimeSpan.FromSeconds(BinaryPrimitives.ReadUInt32BigEndian(lifetime.Value.Span));
                 }
             }
             else if (stunResponse.Header.MessageType == STUNMessageTypesEnum.RefreshErrorResponse)

@@ -486,23 +486,63 @@ namespace SIPSorcery.SIP
         /// <param name="dstEndPoint">The destination end point to send the buffer to.</param>
         /// <param name="buffer">The data buffer to send.</param>
         public Task<SocketError> SendRawAsync(SIPEndPoint localSIPEndPoint, SIPEndPoint dstEndPoint, byte[] buffer)
+            => SendRawAsync(localSIPEndPoint, dstEndPoint, buffer.AsMemory(), null);
+
+        /// <summary>
+        /// Copies and sends raw data from a SIP channel.
+        /// </summary>
+        /// <param name="localSIPEndPoint">The local SIP channel endpoint.</param>
+        /// <param name="dstEndPoint">The destination endpoint.</param>
+        /// <param name="buffer">The data to copy and send.</param>
+        /// <returns>The result of sending or initiating the send.</returns>
+        public Task<SocketError> SendRawAsync(SIPEndPoint localSIPEndPoint, SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer)
         {
-            if (localSIPEndPoint == null)
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendRawAsync(localSIPEndPoint, dstEndPoint, memory, owner);
+        }
+
+        /// <summary>
+        /// Sends raw bytes, taking ownership of <paramref name="memoryOwner"/> even on failure.
+        /// </summary>
+        /// <param name="localSIPEndPoint">The local SIP channel endpoint.</param>
+        /// <param name="dstEndPoint">The destination endpoint.</param>
+        /// <param name="buffer">The data to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        /// <returns>The result of sending or initiating the send.</returns>
+        public Task<SocketError> SendRawAsync(SIPEndPoint localSIPEndPoint, SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            SIPChannel sipChannel = null;
+            bool isBlackhole;
+            try
             {
-                throw new ArgumentNullException("localSIPEndPoint", "The local SIP end point must be set for SendRaw.");
+                if (localSIPEndPoint is null)
+                {
+                    throw new ArgumentNullException(nameof(localSIPEndPoint), "The local SIP end point must be set for SendRaw.");
+                }
+                else if (dstEndPoint is null)
+                {
+                    throw new ArgumentNullException(nameof(dstEndPoint), "The destination end point must be set for SendRaw.");
+                }
+                isBlackhole = dstEndPoint.Address.Equals(BlackholeAddress);
+                if (isBlackhole is false)
+                {
+                    sipChannel = m_sipChannels[localSIPEndPoint.ChannelID];
+                }
             }
-            else if (dstEndPoint == null)
+            catch
             {
-                throw new ArgumentNullException("dstEndPoint", "The destination end point must be set for SendRaw.");
+                using var owner = memoryOwner;
+                throw;
             }
-            if (dstEndPoint.Address.Equals(BlackholeAddress))
+
+            if (isBlackhole)
             {
                 // Ignore packet, it's destined for the blackhole.
+                using var owner = memoryOwner;
                 return Task.FromResult(SocketError.Success);
             }
 
-            SIPChannel sipChannel = m_sipChannels[localSIPEndPoint.ChannelID];
-            return sipChannel.SendAsync(dstEndPoint, buffer, false, localSIPEndPoint.ConnectionID);
+            return sipChannel.SendAsync(dstEndPoint, buffer, memoryOwner, false, localSIPEndPoint.ConnectionID);
         }
 
         /// <summary>
@@ -645,12 +685,12 @@ namespace SIPSorcery.SIP
             // can't be determined from the channel alone and the destination protocol has to be taken into account.
             if (sipChannel.IsSecure || dstEndPoint.Protocol == SIPProtocolsEnum.wss)
             {
-                string serverCertificateName = GetServerCertificateName(dstEndPoint, sipRequest);
-                return sipChannel.SendSecureAsync(dstEndPoint, sipRequest.GetBytes(), serverCertificateName, true, sipRequest.SendFromHintConnectionID);
+                var serverCertificateName = GetServerCertificateName(dstEndPoint, sipRequest);
+                return sipChannel.SendSecureAsync(dstEndPoint, sipRequest.GetBytes().AsMemory(), null, serverCertificateName, true, sipRequest.SendFromHintConnectionID);
             }
             else
             {
-                return sipChannel.SendAsync(dstEndPoint, sipRequest.GetBytes(), true, sipRequest.SendFromHintConnectionID);
+                return sipChannel.SendAsync(dstEndPoint, sipRequest.GetBytes().AsMemory(), null, true, sipRequest.SendFromHintConnectionID);
             }
         }
 
@@ -829,7 +869,7 @@ namespace SIPSorcery.SIP
                     SIPResponseOutTraceEvent?.Invoke(sendFromSIPEndPoint, dstEndPoint, sipResponse);
 
                     // Now have a destination and sending channel, go ahead and forward.
-                    return sendFromChannel.SendAsync(dstEndPoint, sipResponse.GetBytes(), false, sipResponse.SendFromHintConnectionID);
+                    return sendFromChannel.SendAsync(dstEndPoint, sipResponse.GetBytes().AsMemory(), null, false, sipResponse.SendFromHintConnectionID);
                 }
             }
         }

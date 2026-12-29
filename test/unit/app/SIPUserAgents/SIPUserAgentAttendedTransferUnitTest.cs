@@ -61,10 +61,27 @@ namespace SIPSorcery.SIP.App.UnitTests
             return Task.FromResult(SocketError.Success);
         }
 
-        public override Task<SocketError> SendSecureAsync(SIPEndPoint destinationEndPoint, byte[] buffer, string serverCertificate, bool canInitiateConnection, string connectionIDHint)
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint destinationEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null)
+            => SendAsync(destinationEndPoint, buffer.ToArray(), canInitiateConnection, connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint destinationEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null)
         {
-            throw new NotImplementedException();
+            using var owner = memoryOwner;
+            return SendAsync(destinationEndPoint, buffer.Span, canInitiateConnection, connectionIDHint);
         }
+
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint destinationEndPoint, byte[] buffer, string serverCertificate, bool canInitiateConnection, string connectionIDHint)
+            => SendAsync(destinationEndPoint, buffer, canInitiateConnection, connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint destinationEndPoint, ReadOnlySpan<byte> buffer, string serverCertificate, bool canInitiateConnection, string connectionIDHint = null)
+            => SendAsync(destinationEndPoint, buffer, canInitiateConnection, connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint destinationEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificate, bool canInitiateConnection, string connectionIDHint = null)
+            => SendAsync(destinationEndPoint, buffer, memoryOwner, canInitiateConnection, connectionIDHint);
 
         public override void Close() { }
         public override void Dispose() { }

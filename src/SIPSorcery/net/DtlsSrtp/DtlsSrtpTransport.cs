@@ -29,6 +29,7 @@ using Org.BouncyCastle.Tls;
 using SIPSorcery.Net.SharpSRTP.DTLS;
 using SIPSorcery.Net.SharpSRTP.DTLSSRTP;
 using SIPSorcery.Net.SharpSRTP.SRTP;
+using SIPSorcery.Sys;
 
 namespace SIPSorcery.Net
 {
@@ -321,12 +322,32 @@ namespace SIPSorcery.Net
         }
 
         public void Send(byte[] buf, int off, int len)
+            => Send(buf.AsMemory(off, len), null);
+
+        /// <summary>
+        /// Copies and sends a datagram.
+        /// </summary>
+        /// <param name="buffer">The datagram to copy and send.</param>
+        public void Send(ReadOnlySpan<byte> buffer)
         {
-            if (off != 0 || len < buf.Length)
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            Send(memory, owner);
+        }
+
+        /// <summary>
+        /// Sends a datagram and disposes its owner after making an independent copy when necessary.
+        /// </summary>
+        /// <param name="buffer">The datagram to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        public void Send(ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            using var owner = memoryOwner;
+            var onDataReady = OnDataReady;
+            if (onDataReady is not null)
             {
-                buf = buf.AsSpan(off, len).ToArray();
+                var data = memoryOwner is null ? BufferUtils.GetArrayForLegacyApi(buffer) : buffer.ToArray();
+                onDataReady(data);
             }
-            OnDataReady?.Invoke(buf);
         }
 
 #if NETCOREAPP2_1_OR_GREATER || NETSTANDARD2_1_OR_GREATER
@@ -341,10 +362,6 @@ namespace SIPSorcery.Net
             return len;
         }
 
-        public void Send(ReadOnlySpan<byte> buffer)
-        {
-            Send(buffer.ToArray(), 0, buffer.Length);
-        }
 #endif
     }
 }

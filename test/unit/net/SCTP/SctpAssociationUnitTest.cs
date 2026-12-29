@@ -880,6 +880,20 @@ namespace SIPSorcery.Net.UnitTests
             }
         }
 
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlySpan<byte> buffer)
+        {
+            var copy = buffer.ToArray();
+            Send(associationID, copy, 0, copy.Length);
+        }
+
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            using var owner = memoryOwner;
+            Send(associationID, buffer.Span);
+        }
+
         public void Close()
         {
             _exit = true;

@@ -294,6 +294,21 @@ namespace SIPSorcery.Net
 
         public abstract void Send(string associationID, byte[] buffer, int offset, int length);
 
+        /// <summary>
+        /// Copies and sends a packet for an SCTP association.
+        /// </summary>
+        /// <param name="associationID">The destination association identifier.</param>
+        /// <param name="buffer">The packet to copy and send.</param>
+        public abstract void Send(string associationID, ReadOnlySpan<byte> buffer);
+
+        /// <summary>
+        /// Sends a packet and disposes its owner after the packet has been consumed.
+        /// </summary>
+        /// <param name="associationID">The destination association identifier.</param>
+        /// <param name="buffer">The packet to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        public abstract void Send(string associationID, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner);
+
         static SctpTransport()
         {
             Crypto.GetRandomBytes(_hmacKey);
@@ -331,7 +346,7 @@ namespace SIPSorcery.Net
             {
                 var initAckPacket = GetInitAck(initPacket, remoteEndPoint);
                 var buffer = initAckPacket.GetBytes();
-                Send(null, buffer, 0, buffer.Length);
+                Send(null, buffer.AsSpan());
             }
         }
 
@@ -551,7 +566,7 @@ namespace SIPSorcery.Net
             errorPacket.AddChunk(errorChunk);
 
             var buffer = errorPacket.GetBytes();
-            Send(null, buffer, 0, buffer.Length);
+            Send(null, buffer.AsSpan());
         }
 
         /// <summary>

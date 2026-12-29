@@ -33,6 +33,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
+using SIPSorcery.Sys;
 using WebSocketSharp;
 using WebSocketSharp.Net;
 using WebSocketSharp.Server;
@@ -240,6 +241,28 @@ namespace SIPSorcery.SIP
             m_ingressConnections.TryAdd(id, client);
         }
 
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendAsync(dstEndPoint, memory, owner, canInitiateConnection, connectionIDHint);
+        }
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null)
+            => SendAsyncCore(dstEndPoint, CopyForSend(buffer, memoryOwner), connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendSecureAsync(dstEndPoint, memory, owner, serverCertificateName, canInitiateConnection, connectionIDHint);
+        }
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+            => SendAsync(dstEndPoint, buffer, memoryOwner, canInitiateConnection, connectionIDHint);
+
         /// <summary>
         /// Ideally sends on the web socket channel should specify the connection ID. But if there's
         /// a good reason not to we can check if there is an existing client connection with the
@@ -249,7 +272,10 @@ namespace SIPSorcery.SIP
         /// <param name="buffer">The data to send.</param>
         /// <param name="connectionIDHint">The ID of the specific web socket connection to try and send the message on.</param>
         /// <returns>If no errors SocketError.Success otherwise an error value.</returns>
-        public override async Task<SocketError> SendAsync(SIPEndPoint destinationEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint)
+        public override Task<SocketError> SendAsync(SIPEndPoint destinationEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint)
+            => SendAsync(destinationEndPoint, buffer.AsMemory(), null, canInitiateConnection, connectionIDHint);
+
+        private async Task<SocketError> SendAsyncCore(SIPEndPoint destinationEndPoint, byte[] buffer, string connectionIDHint)
         {
             if (destinationEndPoint == null)
             {
@@ -288,10 +314,8 @@ namespace SIPSorcery.SIP
         /// <param name="buffer">The data to send.</param>
         /// <param name="connectionIDHint">The ID of the specific web socket connection to try and send the message on.</param>
         /// <returns>If no errors SocketError.Success otherwise an error value.</returns>
-        public async override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint)
-        {
-            return await this.SendAsync(dstEndPoint, buffer, canInitiateConnection, connectionIDHint);
-        }
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint)
+            => SendSecureAsync(dstEndPoint, buffer.AsMemory(), null, serverCertificateName, canInitiateConnection, connectionIDHint);
 
         /// <summary>
         /// Checks whether the web socket SIP channel has a connection matching a unique connection ID.

@@ -570,23 +570,34 @@ namespace SIPSorcery.Net
         /// <param name="offset">The position in the buffer to send from.</param>
         /// <param name="length">The number of bytes to send.</param>
         public override void Send(string associationID, byte[] buffer, int offset, int length)
+            => Send(associationID, buffer.AsMemory(offset, length), null);
+
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlySpan<byte> buffer)
         {
             // This is an SCTP packet, not a data channel message, so the remote peer's message size limit does not apply.
-            if (length > SCTP_DEFAULT_MAX_MESSAGE_SIZE)
+            if (buffer.Length > SCTP_DEFAULT_MAX_MESSAGE_SIZE)
             {
-                throw new ApplicationException($"RTCSctpTransport was requested to send data of length {length}  that exceeded the maximum allowed message size of {SCTP_DEFAULT_MAX_MESSAGE_SIZE}.");
+                throw new ApplicationException($"RTCSctpTransport was requested to send data of length {buffer.Length}  that exceeded the maximum allowed message size of {SCTP_DEFAULT_MAX_MESSAGE_SIZE}.");
             }
 
-            if (!_isClosed)
+            if (_isClosed is false)
             {
                 lock (_lock)
                 {
-                    if (!_isClosed)
+                    if (_isClosed is false)
                     {
-                        transport.Send(buffer, offset, length);
+                        transport.Send(buffer);
                     }
                 }
             }
+        }
+
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            using var owner = memoryOwner;
+            Send(associationID, buffer.Span);
         }
     }
 }

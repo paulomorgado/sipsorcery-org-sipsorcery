@@ -928,7 +928,7 @@ namespace SIPSorcery.Net
                 SetState(SctpAssociationState.CookieWait);
 
                 byte[] buffer = init.GetBytes();
-                _sctpTransport.Send(ID, buffer, 0, buffer.Length);
+                _sctpTransport.Send(ID, buffer.AsSpan());
 
                 var t1Init = new Timer(T1InitTimerExpired, init, Timeout.Infinite, Timeout.Infinite);
                 _t1Init = t1Init;
@@ -953,7 +953,7 @@ namespace SIPSorcery.Net
 
                 byte[] buffer = pkt.GetBytes();
 
-                _sctpTransport.Send(ID, buffer, 0, buffer.Length);
+                _sctpTransport.Send(ID, buffer.AsSpan());
             }
         }
 
@@ -966,7 +966,7 @@ namespace SIPSorcery.Net
             if (!_wasAborted)
             {
                 byte[] buffer = pkt.GetBytes();
-                _sctpTransport.Send(ID, buffer, 0, buffer.Length);
+                _sctpTransport.Send(ID, buffer.AsSpan());
             }
         }
 

@@ -113,6 +113,28 @@ namespace SIPSorcery.SIP
             Port = SIPConstants.GetDefaultPort(SIPProtocol);
         }
 
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendAsync(dstEndPoint, memory, owner, canInitiateConnection, connectionIDHint);
+        }
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null)
+            => SendAsyncCore(dstEndPoint, CopyForSend(buffer, memoryOwner), connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendSecureAsync(dstEndPoint, memory, owner, serverCertificateName, canInitiateConnection, connectionIDHint);
+        }
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+            => SendSecureAsyncCore(dstEndPoint, CopyForSend(buffer, memoryOwner), serverCertificateName, connectionIDHint);
+
         /// <summary>
         /// Ideally sends on the web socket channel should specify the connection ID. But if there's
         /// a good reason not to we can check if there is an existing client connection with the
@@ -123,6 +145,9 @@ namespace SIPSorcery.SIP
         /// <param name="connectionIDHint">The ID of the specific web socket connection to try and send the message on.</param>
         /// <returns>If no errors SocketError.Success otherwise an error value.</returns>
         public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint)
+            => SendAsync(dstEndPoint, buffer.AsMemory(), null, canInitiateConnection, connectionIDHint);
+
+        private Task<SocketError> SendAsyncCore(SIPEndPoint dstEndPoint, byte[] buffer, string connectionIDHint)
         {
             if (dstEndPoint == null)
             {
@@ -199,6 +224,9 @@ namespace SIPSorcery.SIP
         /// resolved IP address, so that the name presented in the server's certificate is able to validate.
         /// </summary>
         public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint)
+            => SendSecureAsync(dstEndPoint, buffer.AsMemory(), null, serverCertificateName, canInitiateConnection, connectionIDHint);
+
+        private Task<SocketError> SendSecureAsyncCore(SIPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName, string connectionIDHint)
         {
             if (dstEndPoint == null)
             {

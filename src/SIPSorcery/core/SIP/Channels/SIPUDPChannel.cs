@@ -346,44 +346,58 @@ namespace SIPSorcery.SIP
         }
 
         public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint)
-        {
-            if (dstEndPoint == null)
-            {
-                throw new ArgumentException(nameof(dstEndPoint), "An empty destination was specified to Send in SIPUDPChannel.");
-            }
-            else if (buffer == null || buffer.Length == 0)
-            {
-                throw new ArgumentException(nameof(buffer), "The buffer must be set and non empty for Send in SIPUDPChannel.");
-            }
+            => SendAsync(dstEndPoint, buffer.AsMemory(), null, canInitiateConnection, connectionIDHint);
 
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendAsync(dstEndPoint, memory, owner, canInitiateConnection, connectionIDHint);
+        }
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null)
+        {
             try
             {
-                // On an IPv6-only network an IPv4 destination is reached through its NAT64 gateway.
-                IPEndPoint dstIPEndPoint = m_udpSocket.AddressFamily == AddressFamily.InterNetworkV6 ?
-                    Nat64.ToNetwork(dstEndPoint.GetIPEndPoint(m_isDualMode)) : dstEndPoint.GetIPEndPoint(m_isDualMode);
-
-                if (m_sendFailures.ContainsKey(dstEndPoint.GetIPEndPoint()))
+                if (dstEndPoint is null)
                 {
-                    return Task.FromResult(SocketError.ConnectionRefused);
+                    throw new ArgumentException(nameof(dstEndPoint), "An empty destination was specified to Send in SIPUDPChannel.");
                 }
-                else
+                if (buffer.IsEmpty)
                 {
-                    m_udpSocket.BeginSendTo(buffer, 0, buffer.Length, SocketFlags.None, dstIPEndPoint, EndSendTo, dstEndPoint);
+                    throw new ArgumentException(nameof(buffer), "The buffer must be set and non empty for Send in SIPUDPChannel.");
+                }
+
+                try
+                {
+                    var dstIPEndPoint = m_udpSocket.AddressFamily == AddressFamily.InterNetworkV6 ?
+                        Nat64.ToNetwork(dstEndPoint.GetIPEndPoint(m_isDualMode)) : dstEndPoint.GetIPEndPoint(m_isDualMode);
+                    if (m_sendFailures.ContainsKey(dstEndPoint.GetIPEndPoint()))
+                    {
+                        return Task.FromResult(SocketError.ConnectionRefused);
+                    }
+
+                    m_udpSocket.BeginSendTo(buffer, Interlocked.Exchange(ref memoryOwner, null), SocketFlags.None, dstIPEndPoint, EndSendTo, dstEndPoint);
                     return Task.FromResult(SocketError.Success);
                 }
+                catch (ObjectDisposedException) // Thrown when socket is closed. Can be safely ignored.
+                {
+                    return Task.FromResult(SocketError.Disconnecting);
+                }
+                catch (SocketException sockExcp)
+                {
+                    return Task.FromResult(sockExcp.SocketErrorCode);
+                }
+                catch (Exception excp)
+                {
+                    logger.LogError(excp, "Exception SIPUDPChannel.SendAsync. {ErrorMessage}", excp);
+                    return Task.FromResult(SocketError.Fault);
+                }
             }
-            catch (ObjectDisposedException) // Thrown when socket is closed. Can be safely ignored.
+            finally
             {
-                return Task.FromResult(SocketError.Disconnecting);
-            }
-            catch (SocketException sockExcp)
-            {
-                return Task.FromResult(sockExcp.SocketErrorCode);
-            }
-            catch (Exception excp)
-            {
-                logger.LogError(excp, "Exception SIPUDPChannel.SendAsync. {ErrorMessage}", excp);
-                return Task.FromResult(SocketError.Fault);
+                memoryOwner?.Dispose();
             }
         }
 
@@ -391,7 +405,7 @@ namespace SIPSorcery.SIP
         {
             try
             {
-                int bytesSent = m_udpSocket.EndSendTo(ar);
+                m_udpSocket.EndSendToFromMemory(ar);
             }
             catch (SocketException sockExcp)
             {
@@ -416,7 +430,29 @@ namespace SIPSorcery.SIP
             string serverCertificateName,
             bool canInitiateConnection,
             string connectionIDHint)
+            => SendSecureAsync(dstEndPoint, buffer.AsMemory(), null, serverCertificateName, canInitiateConnection, connectionIDHint);
+
+        /// <inheritdoc />
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
         {
+            var (memory, owner) = BufferUtils.RentCopy(buffer);
+            return SendSecureAsync(dstEndPoint, memory, owner, serverCertificateName, canInitiateConnection, connectionIDHint);
+        }
+
+        /// <summary>
+        /// Rejects secure sends, which UDP channels do not support.
+        /// </summary>
+        /// <param name="dstEndPoint">The destination SIP endpoint.</param>
+        /// <param name="buffer">The message that would be sent.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, disposed by this method.</param>
+        /// <param name="serverCertificateName">The expected server certificate name.</param>
+        /// <param name="canInitiateConnection">Whether a new connection may be opened.</param>
+        /// <param name="connectionIDHint">An optional preferred connection identifier.</param>
+        /// <returns>This method does not return a task.</returns>
+        /// <exception cref="NotImplementedException">Always thrown because secure UDP sends are unsupported.</exception>
+        public override Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null)
+        {
+            using var owner = memoryOwner;
             throw new NotImplementedException("This Send method is not available in the SIP UDP channel, please use an alternative overload.");
         }
 

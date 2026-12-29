@@ -305,5 +305,16 @@ namespace SIPSorcery.Net.UnitTests
 
         public override void Send(string associationID, byte[] buffer, int offset, int length)
         { }
+
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlySpan<byte> buffer)
+        { }
+
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            using var owner = memoryOwner;
+            Send(associationID, buffer.Span);
+        }
     }
 }

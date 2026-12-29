@@ -135,11 +135,22 @@ namespace SIPSorcery.Net
         }
 
         public override void Send(string associationID, byte[] buffer, int offset, int length)
+            => Send(associationID, buffer.AsSpan(offset, length));
+
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlySpan<byte> buffer)
         {
             if (_associations.TryGetValue(associationID, out var assoc))
             {
-                _udpEncapSocket.SendTo(buffer, offset, length, SocketFlags.None, assoc.Destination);
+                _udpEncapSocket.SendTo(buffer, SocketFlags.None, assoc.Destination);
             }
+        }
+
+        /// <inheritdoc />
+        public override void Send(string associationID, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+        {
+            using var owner = memoryOwner;
+            Send(associationID, buffer.Span);
         }
 
         /// <summary>

@@ -216,6 +216,27 @@ namespace SIPSorcery.SIP
         public abstract Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, byte[] buffer, bool canInitiateConnection, string connectionIDHint = null);
 
         /// <summary>
+        /// Copies and sends a SIP message.
+        /// </summary>
+        /// <param name="dstEndPoint">The destination SIP endpoint.</param>
+        /// <param name="buffer">The message to copy and send.</param>
+        /// <param name="canInitiateConnection">Whether a new connection may be opened.</param>
+        /// <param name="connectionIDHint">An optional preferred connection identifier.</param>
+        /// <returns>The result of sending or initiating the send.</returns>
+        public abstract Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, bool canInitiateConnection, string connectionIDHint = null);
+
+        /// <summary>
+        /// Sends a message, taking ownership of <paramref name="memoryOwner"/> even on failure.
+        /// </summary>
+        /// <param name="dstEndPoint">The destination SIP endpoint.</param>
+        /// <param name="buffer">The message to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        /// <param name="canInitiateConnection">Whether a new connection may be opened.</param>
+        /// <param name="connectionIDHint">An optional preferred connection identifier.</param>
+        /// <returns>The result of sending or initiating the send.</returns>
+        public abstract Task<SocketError> SendAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, bool canInitiateConnection, string connectionIDHint = null);
+
+        /// <summary>
         /// Asynchronous SIP message send over a secure TLS connection to a remote end point.
         /// </summary>
         /// <param name="dstEndPoint">The remote end point to send the message to.</param>
@@ -228,6 +249,38 @@ namespace SIPSorcery.SIP
         /// a hint so if the connection has been closed a new one will be attempted.</param>
         /// <returns>If no errors SocketError.Success otherwise an error value.</returns>
         public abstract Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, byte[] buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null);
+
+        /// <summary>
+        /// Copies and sends a SIP message over a secure connection.
+        /// </summary>
+        /// <param name="dstEndPoint">The destination SIP endpoint.</param>
+        /// <param name="buffer">The message to copy and send.</param>
+        /// <param name="serverCertificateName">The expected server certificate name.</param>
+        /// <param name="canInitiateConnection">Whether a new connection may be opened.</param>
+        /// <param name="connectionIDHint">An optional preferred connection identifier.</param>
+        /// <returns>The result of sending or initiating the send.</returns>
+        public abstract Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlySpan<byte> buffer, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null);
+
+        /// <summary>
+        /// Sends a secure message, taking ownership of <paramref name="memoryOwner"/> even on failure.
+        /// </summary>
+        /// <param name="dstEndPoint">The destination SIP endpoint.</param>
+        /// <param name="buffer">The message to send.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        /// <param name="serverCertificateName">The expected server certificate name.</param>
+        /// <param name="canInitiateConnection">Whether a new connection may be opened.</param>
+        /// <param name="connectionIDHint">An optional preferred connection identifier.</param>
+        /// <returns>The result of sending or initiating the send.</returns>
+        public abstract Task<SocketError> SendSecureAsync(SIPEndPoint dstEndPoint, ReadOnlyMemory<byte> buffer, IDisposable memoryOwner, string serverCertificateName, bool canInitiateConnection, string connectionIDHint = null);
+
+        /// <summary>
+        /// Copies a buffer for an array-based send and releases its owner.
+        /// </summary>
+        /// <param name="buffer">The data to copy.</param>
+        /// <param name="memoryOwner">The optional owner of the buffer, transferred to this method.</param>
+        /// <returns>An independent array containing the data.</returns>
+        protected static byte[] CopyForSend(ReadOnlyMemory<byte> buffer, IDisposable memoryOwner)
+            => BufferUtils.CopyForSend(buffer, memoryOwner);
 
         /// <summary>
         /// Checks whether the SIP channel has a connection matching a unique connection ID.

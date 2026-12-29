@@ -1361,11 +1361,11 @@ namespace SIPSorcery.Net
 
             if (IsUsingRelayEndPoint)
             {
-                rtpChannel.SendRelay(RTPChannelSocketsEnum.RTP, DestinationEndPoint, rtpBuffer, RtpRelayEndPoint.RelayServerEndPoint);
+                rtpChannel.SendRelay(RTPChannelSocketsEnum.RTP, DestinationEndPoint, rtpBuffer.AsMemory(), RtpRelayEndPoint.RelayServerEndPoint, null);
             }
             else
             {
-                rtpChannel.Send(RTPChannelSocketsEnum.RTP, DestinationEndPoint, rtpBuffer);
+                rtpChannel.Send(RTPChannelSocketsEnum.RTP, DestinationEndPoint, rtpBuffer.AsMemory(), null);
             }
         }
 
@@ -1704,7 +1704,7 @@ namespace SIPSorcery.Net
                     logger.LogDebug("Sending key {MediaType} RTCP packet size {Size} to {EndPoint}.",
                         MediaType, reportBuffer.Length, ControlDestinationEndPoint);
 
-                    rtpChannel.Send(sendOnSocket, ControlDestinationEndPoint, reportBuffer);
+                    rtpChannel.Send(sendOnSocket, ControlDestinationEndPoint, reportBuffer.AsMemory(), null);
                 }
                 else
                 {
@@ -1726,7 +1726,7 @@ namespace SIPSorcery.Net
                         //logger.LogDebug("Sending key {MediaType} RTCP packet size {Size} to {EndPoint}.",
                         //    MediaType, outBufLen, ControlDestinationEndPoint);
 
-                        rtpChannel.Send(sendOnSocket, ControlDestinationEndPoint, sendBuffer.AsSpan(0, outBufLen).ToArray());
+                        rtpChannel.Send(sendOnSocket, ControlDestinationEndPoint, sendBuffer.AsMemory(0, outBufLen), null);
                     }
                 }
             }
